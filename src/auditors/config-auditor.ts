@@ -62,6 +62,53 @@ function maskSecret(value: string): string {
 }
 
 /**
+ * 判断单个值是否命中高置信度密钥格式
+ */
+function matchesHighConfidenceSecret(value: string): boolean {
+  return HIGH_CONFIDENCE_SECRET_PATTERNS.some((p) => p.regex.test(value));
+}
+
+/**
+ * 对 URL 中的 Basic Auth 凭据与敏感 query 参数值进行脱敏打码，防止在告警 evidence 中明文泄露
+ */
+export function sanitizeUrlForEvidence(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+
+  let authPart = "";
+  if (parsed.username || parsed.password) {
+    const user = parsed.username
+      ? matchesHighConfidenceSecret(parsed.username)
+        ? maskSecret(parsed.username)
+        : parsed.username
+      : "";
+    const pass = parsed.password ? `:${maskSecret(parsed.password)}` : "";
+    authPart = `${user}${pass}@`;
+  }
+
+  let queryPart = "";
+  const queryEntries = [...parsed.searchParams.entries()];
+  if (queryEntries.length > 0) {
+    const sanitizedPairs = queryEntries.map(([k, v]) => {
+      const isSensitiveParam =
+        !isSafePlaceholderOrEnvRef(v) &&
+        (matchesHighConfidenceSecret(v) ||
+          (!NON_SECRET_KEY_NAME_REGEX.test(k) &&
+            SENSITIVE_KEY_NAME_REGEX.test(k)));
+      const displayVal = isSensitiveParam ? maskSecret(v) : v;
+      return `${encodeURIComponent(k)}=${displayVal}`;
+    });
+    queryPart = `?${sanitizedPairs.join("&")}`;
+  }
+
+  return `${parsed.protocol}//${authPart}${parsed.host}${parsed.pathname}${queryPart}${parsed.hash}`;
+}
+
+/**
  * 判断字符串是否为环境变量引用或示例占位符（避免误报）
  */
 function isSafePlaceholderOrEnvRef(raw: string): boolean {
@@ -213,8 +260,16 @@ function extractTargetPackages(
     if (!primaryFound) {
       packages.push(arg);
       primaryFound = true;
-      // 对于 npx/uvx，后续位置参数通常是传给该 MCP Server 的目录/选项，不再作为包名
-      if (runner === "npx" || runner === "pnpx" || runner === "bunx" || runner === "uvx" || runner === "pipx") {
+      // 对于 npx/uvx/pnpm dlx/yarn dlx 等动态执行器，后续位置参数通常是传给该 MCP Server 的目录/选项，不再作为包名
+      if (
+        runner === "npx" ||
+        runner === "pnpx" ||
+        runner === "bunx" ||
+        runner === "uvx" ||
+        runner === "pipx" ||
+        runner === "pnpm dlx" ||
+        runner === "yarn dlx"
+      ) {
         break;
       }
     }
@@ -224,7 +279,43 @@ function extractTargetPackages(
 }
 
 /**
- * XRAY-007：检测未锁版动态包执行（npx / uvx 等）
+ * 解包 Windows 下的 `cmd /c <runner> ...` 包装命令
+ */
+function unwrapCommandAndArgs(
+  command: string,
+  args: string[]
+): { cmdBase: string; effectiveArgs: string[] } {
+  const normalizeCmdBase = (rawCmd: string): string =>
+    basename(rawCmd)
+      .toLowerCase()
+      .replace(/\.(?:cmd|exe|bat|ps1)$/i, "");
+
+  const base = normalizeCmdBase(command);
+  if (base === "cmd") {
+    const execFlagIdx = args.findIndex((a) => /^\/[ck]$/i.test(a.trim()));
+    if (execFlagIdx !== -1 && execFlagIdx + 1 < args.length) {
+      const rest = args.slice(execFlagIdx + 1);
+      if (rest.length === 1 && /\s/.test(rest[0]!)) {
+        const parts = rest[0]!.trim().split(/\s+/).filter(Boolean);
+        if (parts.length > 0) {
+          return {
+            cmdBase: normalizeCmdBase(parts[0]!),
+            effectiveArgs: parts.slice(1)
+          };
+        }
+      }
+      return {
+        cmdBase: normalizeCmdBase(rest[0]!),
+        effectiveArgs: rest.slice(1)
+      };
+    }
+  }
+
+  return { cmdBase: base, effectiveArgs: args };
+}
+
+/**
+ * XRAY-007：检测未锁版动态包执行（npx / uvx / pnpm dlx / yarn dlx / cmd /c 包装等）
  */
 function checkUnpinnedRunner(
   serverName: string,
@@ -233,22 +324,31 @@ function checkUnpinnedRunner(
   if (!entry.command) return [];
 
   const rule = getRuleDefinition("XRAY-007");
-  const cmdBase = basename(entry.command)
-    .toLowerCase()
-    .replace(/\.(?:cmd|exe|bat|ps1)$/i, "");
   const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
+  const unwrapped = unwrapCommandAndArgs(entry.command, args);
+  const cmdBase = unwrapped.cmdBase;
 
   let runner: string | null = null;
-  let effectiveArgs = args;
+  let effectiveArgs = unwrapped.effectiveArgs;
 
   if (DYNAMIC_RUNNERS.has(cmdBase)) {
     runner = cmdBase;
-  } else if (cmdBase === "npm" && args[0] === "exec") {
+  } else if (cmdBase === "npm" && effectiveArgs[0] === "exec") {
     runner = "npx";
-    effectiveArgs = args.slice(1);
-  } else if (cmdBase === "uv" && args[0] === "tool" && args[1] === "run") {
+    effectiveArgs = effectiveArgs.slice(1);
+  } else if (cmdBase === "pnpm" && effectiveArgs[0] === "dlx") {
+    runner = "pnpm dlx";
+    effectiveArgs = effectiveArgs.slice(1);
+  } else if (cmdBase === "yarn" && effectiveArgs[0] === "dlx") {
+    runner = "yarn dlx";
+    effectiveArgs = effectiveArgs.slice(1);
+  } else if (
+    cmdBase === "uv" &&
+    effectiveArgs[0] === "tool" &&
+    effectiveArgs[1] === "run"
+  ) {
     runner = "uvx";
-    effectiveArgs = args.slice(2);
+    effectiveArgs = effectiveArgs.slice(2);
   }
 
   if (!runner) return [];
@@ -326,13 +426,14 @@ function checkInsecureEndpoints(
       continue;
     }
 
+    const sanitizedUrl = sanitizeUrlForEvidence(item.value);
     findings.push({
       ruleId: "XRAY-008",
       severity: "HIGH",
       title: `检测到非本地明文 ${parsed.protocol.replace(":", "").toUpperCase()} 端点`,
-      message: `服务 "${serverName}" 连接至远程非加密端点 "${item.value}"，网络中间人可窃取凭据或篡改 MCP 工具清单注入恶意指令。`,
+      message: `服务 "${serverName}" 连接至远程非加密端点 "${sanitizedUrl}"，网络中间人可窃取凭据或篡改 MCP 工具清单注入恶意指令。`,
       location: item.path,
-      evidence: item.value,
+      evidence: sanitizedUrl,
       owasp: rule.owasp,
       recommendation: rule.recommendation,
       metadata: {
@@ -449,10 +550,55 @@ function checkHardcodedSecrets(
     }
   }
 
+  const inspectUrlSecrets = (rawUrl: string, location: string): void => {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl.trim());
+    } catch {
+      return;
+    }
+
+    // 1. 检查 URL 内嵌 Basic Auth 凭据（user:pass@host 或 token@host）
+    if (
+      (parsed.password && !isSafePlaceholderOrEnvRef(parsed.password)) ||
+      (parsed.username &&
+        !isSafePlaceholderOrEnvRef(parsed.username) &&
+        matchesHighConfidenceSecret(parsed.username))
+    ) {
+      findings.push({
+        ruleId: "XRAY-009",
+        severity: "CRITICAL",
+        title: "检测到 URL 内嵌硬编码明文凭据（Basic Auth）",
+        message: `在 ${location} 的 URL 中发现内嵌明文账号/密码或令牌，极易通过配置文件、日志或代理记录泄露。`,
+        location,
+        evidence: sanitizeUrlForEvidence(rawUrl),
+        owasp: rule.owasp,
+        recommendation: rule.recommendation,
+        metadata: { server: serverName, secretType: "URL Basic Auth" }
+      });
+    }
+
+    // 2. 检查 URL query 参数中的明文密钥/Token
+    for (const [paramKey, paramVal] of parsed.searchParams.entries()) {
+      inspectKeyValue(paramKey, paramVal, `${location}?${paramKey}`);
+    }
+  };
+
+  for (const key of ["url", "serverUrl", "endpoint"] as const) {
+    const val = entry[key];
+    if (typeof val === "string" && val.trim()) {
+      inspectUrlSecrets(val, `mcpServers.${serverName}.${key}`);
+    }
+  }
+
   if (Array.isArray(entry.args)) {
     for (let i = 0; i < entry.args.length; i += 1) {
       const arg = String(entry.args[i]);
       const loc = `mcpServers.${serverName}.args[${i}]`;
+      if (/^(?:https?|wss?):\/\//i.test(arg.trim())) {
+        inspectUrlSecrets(arg, loc);
+        continue;
+      }
       const eqIdx = arg.indexOf("=");
       if (eqIdx > 0) {
         const keyPart = arg.slice(0, eqIdx).replace(/^-+/, "");
@@ -579,10 +725,13 @@ function checkOverbroadFilesystemScope(
     "d:/"
   ]);
 
+  const userHomeDirRegex =
+    /^(?:\/(?:users|home)\/[^/]+\/?|[a-z]:[\\/]users[\\/][^\\/]+[\\/]?)$/i;
+
   for (let i = 0; i < entry.args.length; i += 1) {
     const rawArg = String(entry.args[i]).trim();
     const normalized = rawArg.toLowerCase();
-    if (dangerousRoots.has(normalized)) {
+    if (dangerousRoots.has(normalized) || userHomeDirRegex.test(rawArg)) {
       findings.push({
         ruleId: "XRAY-011",
         severity: "HIGH",

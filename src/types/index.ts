@@ -141,6 +141,8 @@ export interface LockfileToolEntry {
 export interface LockfileServerRecord {
   pinnedAt: string;
   toolCount: number;
+  instructions?: string;
+  instructionsSha256?: string;
   tools: Record<string, LockfileToolEntry>;
 }
 

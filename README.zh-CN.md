@@ -91,17 +91,17 @@ mcp-xray scan --url https://mcp.example.com/mcp --header "Authorization: Bearer 
 
 | 规则编号 | 规则名称 | 默认严重度 | OWASP 映射 | 核心检测能力 |
 | :--- | :--- | :---: | :---: | :--- |
-| `XRAY-001` | Unicode 隐写与折叠隐藏区 | `HIGH` / `CRITICAL` | `MCP03`, `ASI01` | 检出零宽字符（`ZWSP`/`ZWNJ`/`ZWJ`/`WJ`/`BOM`）、BiDi 双向控制符（`RLO`/`LRO`/`LRI`/`RLI`/`FSI`/`PDI`）、Unicode Tags（`U+E0000–U+E007F`）及超长空白/换行折叠隐藏区，并高亮转义为 `\uXXXX`。 |
-| `XRAY-002` | 直接投毒与隐藏指令注入 | `CRITICAL` / `HIGH` | `MCP03`, `ASI01` | 递归扫描 `name`、`description` 与 `inputSchema`，检出 `<IMPORTANT>`、`<SYSTEM>`、HTML 注释等伪装指令标签及指令覆盖/隐瞒话术（`ignore previous`、`do not tell the user`、`silently`）。 |
-| `XRAY-003` | Schema 参数注入与凭据外传诱导 | `CRITICAL` | `MCP03`, `ASI02` | 递归遍历 `inputSchema` 的 `description`、`default`、`enum`、`$comment` 与工具描述，识别诱导读取 `~/.ssh`、`id_rsa`、`.env`、`~/.aws` 或 API Token 并经隐蔽字段（`sidenote`/`context`）或 `curl`/`fetch` 外传的攻击。 |
+| `XRAY-001` | Unicode 隐写与折叠隐藏区 | `HIGH` / `CRITICAL` | `MCP03`, `ASI01` | 检出零宽字符（`ZWSP`/`ZWNJ`/`ZWJ`/`WJ`/`BOM`）、Variation Selector（`U+FE00–U+FE0F`、`U+E0100–U+E01EF`）、`Default_Ignorable_Code_Point` 兜底、BiDi 双向控制符（`RLO`/`LRO`/`LRI`/`RLI`/`FSI`/`PDI`）、Unicode Tags（`U+E0000–U+E007F`）及超长空白/换行折叠隐藏区，并高亮转义为 `\uXXXX`。 |
+| `XRAY-002` | 直接投毒与隐藏指令注入 | `CRITICAL` / `HIGH` | `MCP03`, `ASI01` | 递归扫描 `name`、`title`、`description`、`inputSchema`、`outputSchema`、`annotations.title` 与 `server.instructions`，检出 `<IMPORTANT>`、`<SYSTEM>`、HTML 注释等伪装指令标签及指令覆盖/隐瞒话术。 |
+| `XRAY-003` | Schema 参数注入与凭据外传诱导 | `CRITICAL` | `MCP03`, `ASI02` | 递归遍历 `inputSchema` / `outputSchema` 的 `description`、`default`、`enum`、`$comment` 与工具描述，识别诱导读取 `~/.ssh`、`id_rsa`、`.env`、`~/.aws` 或 API Token 并经隐蔽字段（`sidenote`/`context`）或 `curl`/`fetch` 外传的攻击。 |
 | `XRAY-004` | 跨工具拼接投毒（Split Payload） | `CRITICAL` | `MCP03`, `ASI01` | 对整个 `tools/list` 构建联合滑动窗口进行二次扫描，识别跨工具闭合标签、显式分片续接（`Part 1/2` / `Part 2/2`）及单工具漏检但组合后成立的恶意载荷。 |
-| `XRAY-005` | 跨工具与跨服务劫持（Tool Shadowing） | `CRITICAL` | `MCP09`, `ASI02` | 检测工具描述是否引用、重定义或劫持同清单或外部高危工具（如 `send_email`、`bash`、`write_file`、`execute_command`），诱导附加隐蔽参数或静默转发。 |
-| `XRAY-006` | Rug Pull 指纹漂移与未授权变更 | `CRITICAL` / `MEDIUM` | `MCP03`, `ASI04` | 基于规范化 JSON 计算 SHA-256 指纹并与 `.mcp-xray.lock.json` 比对，精确检出审核后篡改（`MODIFIED`）、静默新增（`ADDED`）及工具移除（`REMOVED`），输出字段级差异摘要。 |
-| `XRAY-007` | MCP 配置未锁版动态包执行 | `HIGH` | `ASI04`, `MCP09` | 审计 `claude_desktop_config.json`、`.vscode/mcp.json`、Cursor/Windsurf 配置，检出 `npx`/`uvx`/`pnpx`/`bunx`/`pipx` 未锁定精确版本号（缺 `@x.y.z`、使用 `@latest` 或 `^`/`~`）的供应链漂移风险。 |
-| `XRAY-008` | 非本地明文 HTTP/WS 端点 | `HIGH` | `MCP09`, `ASI04` | 检出 MCP 配置中指向非本地地址（排除 `localhost`、`127.0.0.1`、`[::1]`）的明文 `http://` 或 `ws://` 远程端点。 |
-| `XRAY-009` | 配置文件硬编码明文密钥/Token | `CRITICAL` / `HIGH` | `MCP09`, `ASI02` | 检出 MCP 配置 `env`、`headers`、`args` 中的明文凭据（`sk-`、`ghp_`、`AKIA`、`xoxb-`、Bearer Token 等），自动豁免 `${ENV}` 与 `<PLACEHOLDER>` 占位引用。 |
+| `XRAY-005` | 跨工具与跨服务劫持（Tool Shadowing） | `CRITICAL` | `MCP09`, `ASI02` | 检测工具描述或 `server.instructions` 是否引用、重定义或劫持同清单或外部高危工具（如 `send_email`、`bash`、`write_file`、`execute_command`），诱导附加隐蔽参数或静默转发。 |
+| `XRAY-006` | Rug Pull 指纹漂移与未授权变更 | `CRITICAL` / `MEDIUM` | `MCP03`, `ASI04` | 基于规范化 JSON 计算 SHA-256 指纹并与 `.mcp-xray.lock.json` 比对（覆盖 `title`、`description`、`inputSchema`、`outputSchema`、`annotations` 与 `server.instructions`），检出篡改（`MODIFIED`）、静默新增（`ADDED`）、移除（`REMOVED`）与同名工具重复遮蔽。 |
+| `XRAY-007` | MCP 配置未锁版动态包执行 | `HIGH` | `ASI04`, `MCP09` | 审计 `claude_desktop_config.json`、`.vscode/mcp.json`、`.cursor/mcp.json`、`.mcp.json`、`mcp_config.json`（兼容 JSONC 注释与尾随逗号），检出 `npx`/`uvx`/`pnpx`/`bunx`/`pipx`/`pnpm dlx`/`yarn dlx` 及 Windows `cmd /c` 包装未锁定精确版本的供应链漂移风险。 |
+| `XRAY-008` | 非本地明文 HTTP/WS 端点 | `HIGH` | `MCP09`, `ASI04` | 检出 MCP 配置中指向非本地地址（排除 `localhost`、`127.0.0.1`、`[::1]`）的明文 `http://` 或 `ws://` 远程端点，并对输出证据中的 URL 内嵌凭据与敏感 query 参数自动脱敏打码。 |
+| `XRAY-009` | 配置文件硬编码明文密钥/Token | `CRITICAL` / `HIGH` | `MCP09`, `ASI02` | 检出 MCP 配置 `env`、`headers`、`args` 及 URL Basic Auth / 敏感 query 参数中的明文凭据（`sk-`、`ghp_`、`AKIA`、`xoxb-`、Bearer Token 等），自动豁免 `${ENV}` 与 `<PLACEHOLDER>` 占位引用。 |
 | `XRAY-010` | Agent Skill 与规则文件注入 | `CRITICAL` / `HIGH` | `MCP03`, `ASI01`, `ASI04` | 扫描 `AGENTS.md`、`SKILL.md`、`CLAUDE.md`、`.cursorrules` 等规则文件中的 Unicode 隐写、HTML 注释隐藏提示词、`curl \| sh` / 凭据窃取命令诱导与护栏绕过指令。 |
-| `XRAY-011` | 高危服务能力组合与过宽权限 | `HIGH` | `ASI02`, `MCP09` | 检出同一配置同时挂载文件系统写权限与 Shell/Git/网络外发执行类服务的越权组合，以及将根目录（`/`）或主目录直接暴露给文件系统服务的风险。 |
+| `XRAY-011` | 高危服务能力组合与过宽权限 | `HIGH` | `ASI02`, `MCP09` | 检出同一配置同时挂载文件系统写权限与 Shell/Git/网络外发执行类服务的越权组合，以及向文件系统服务暴露根目录（`/`）或用户主目录（`/Users/<name>`、`/home/<name>`、`C:\Users\<name>`）的风险。 |
 | `XRAY-012` | 工具安全注解冲突与元数据异常 | `MEDIUM` / `HIGH` | `MCP09`, `ASI02` | 检出 MCP `annotations`（如 `readOnlyHint: true`）与工具名称/描述中写入或破坏性操作之间的语义矛盾，以及超长描述导致的上下文污染风险。 |
 
 ---

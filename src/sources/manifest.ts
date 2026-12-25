@@ -3,15 +3,130 @@ import { basename } from "node:path";
 import type { McpToolDefinition, ToolManifest } from "../types/index.js";
 
 /**
- * 读取并解析本地 JSON 文件
+ * 轻量剥离 JSONC 中的行注释（//）、块注释（/* *\/）及对象/数组尾随逗号
+ * 严格跟踪 JSON 字符串字面量，不破坏字符串内部的 http:// 或 /* 等内容
+ */
+export function stripJsonCommentsAndTrailingCommas(input: string): string {
+  // 1. 剥离注释（保留换行符以维持报错位置）
+  let noComments = "";
+  let inString = false;
+  let i = 0;
+  const len = input.length;
+
+  while (i < len) {
+    const ch = input[i]!;
+    const next = i + 1 < len ? input[i + 1] : "";
+
+    if (inString) {
+      noComments += ch;
+      if (ch === "\\" && i + 1 < len) {
+        noComments += next;
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      noComments += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < len && input[i] !== "\n" && input[i] !== "\r") {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < len) {
+        if (input[i] === "*" && i + 1 < len && input[i + 1] === "/") {
+          i += 2;
+          break;
+        }
+        if (input[i] === "\n" || input[i] === "\r") {
+          noComments += input[i]!;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    noComments += ch;
+    i += 1;
+  }
+
+  // 2. 剥离字符串字面量外的尾随逗号（例如 `, }` 或 `, ]`）
+  let result = "";
+  inString = false;
+  i = 0;
+  const nLen = noComments.length;
+
+  while (i < nLen) {
+    const ch = noComments[i]!;
+    if (inString) {
+      result += ch;
+      if (ch === "\\" && i + 1 < nLen) {
+        result += noComments[i + 1]!;
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      result += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < nLen && /\s/.test(noComments[j]!)) {
+        j += 1;
+      }
+      if (j < nLen && (noComments[j] === "}" || noComments[j] === "]")) {
+        i += 1;
+        continue;
+      }
+    }
+
+    result += ch;
+    i += 1;
+  }
+
+  return result;
+}
+
+/**
+ * 读取并解析本地 JSON / JSONC 文件（自动剥离文件头 UTF-8 BOM，兼容注释与尾随逗号）
  */
 export async function loadJsonFile(filePath: string): Promise<unknown> {
-  const raw = await readFile(filePath, "utf8");
+  const raw = (await readFile(filePath, "utf8")).replace(/^\uFEFF/, "");
   try {
     return JSON.parse(raw) as unknown;
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`无法解析 JSON 文件 "${filePath}": ${reason}`);
+  } catch {
+    try {
+      const cleaned = stripJsonCommentsAndTrailingCommas(raw);
+      return JSON.parse(cleaned) as unknown;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`无法解析 JSON 文件 "${filePath}": ${reason}`);
+    }
   }
 }
 

@@ -113,7 +113,8 @@ function ensureProcessTerminated(pid: number | null): void {
     return;
   }
 
-  // Windows 下使用 taskkill /T /F 递归终止整个子进程树（忽略进程已退出的非零返回码）
+  // Windows 下优先使用 taskkill /T /F 递归终止整个子进程树；
+  // 若 taskkill 不可用或受限未能终止，则回退至 process.kill(pid, "SIGKILL") 兜底强杀
   if (process.platform === "win32") {
     try {
       spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
@@ -121,7 +122,13 @@ function ensureProcessTerminated(pid: number | null): void {
         windowsHide: true
       });
     } catch {
-      // 忽略进程已退出或 taskkill 不可用导致的错误
+      // 忽略 taskkill 不可用导致的错误，继续走兜底检查
+    }
+    try {
+      process.kill(pid, 0);
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // 进程已退出
     }
     return;
   }
@@ -248,6 +255,15 @@ async function executeReadOnlySession(params: {
   };
 
   let spawnedPid: number | null = null;
+
+  if (params.transport instanceof StdioClientTransport) {
+    const stdioTransport = params.transport;
+    const rawStart = stdioTransport.start.bind(stdioTransport);
+    stdioTransport.start = async () => {
+      await rawStart();
+      spawnedPid = stdioTransport.pid;
+    };
+  }
 
   const cleanup = async (): Promise<void> => {
     abortController.abort();

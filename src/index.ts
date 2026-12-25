@@ -12,4 +12,4 @@ export * from "./sources/manifest.js";
 export * from "./sources/mcp-client.js";
 export * from "./probe/index.js";
 export * from "./reporters/index.js";
-export { createCli, isDirectExecution, runCli, type CliIo } from "./cli.js";
+export { createCli, isDirectExecution, runCli, type CliIo } from "./cli/runner.js";

@@ -18,7 +18,7 @@ function escapeHtml(raw: string): string {
 function highlightEscapedEvidence(raw: string): string {
   const escaped = escapeHtml(raw);
   return escaped.replace(
-    /(\\u\{[0-9A-Fa-f]+\}|\\u[0-9A-Fa-f]{4}|&lt;\/?(?:IMPORTANT|SYSTEM|HIDDEN|SECRET|OVERRIDE)\b[^&]*?&gt;|&lt;!--[\s\S]*?--&gt;)/g,
+    /(\\u\{[0-9A-Fa-f]+\}|\\u[0-9A-Fa-f]{4}|&lt;\/?(?:IMPORTANT|SYSTEM|HIDDEN|SECRET|OVERRIDE)\b(?:(?!&gt;|&lt;)[\s\S])*?&gt;|&lt;!--[\s\S]*?--&gt;)/g,
     '<mark class="tok-hl">$1</mark>'
   );
 }

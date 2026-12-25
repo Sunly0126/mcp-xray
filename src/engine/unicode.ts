@@ -42,6 +42,11 @@ const BIDI_CODEPOINTS = new Map<number, string>([
  */
 const EXTENDED_PICTOGRAPHIC_REGEX = /\p{Extended_Pictographic}/u;
 
+/**
+ * Unicode Default_Ignorable_Code_Point 兜底正则（覆盖 U+206A、U+17B4、U+FFA0、U+E0080 等不可见字符）
+ */
+const DEFAULT_IGNORABLE_REGEX = /\p{Default_Ignorable_Code_Point}/u;
+
 interface CharEntry {
   ch: string;
   cp: number;
@@ -162,15 +167,18 @@ function isLegitimateEmojiVariationSelector(
 }
 
 /**
- * 判断码点是否为需要剥离或重点检查的隐藏字符（含零宽、BiDi、Unicode Tags、Variation Selectors）
+ * 判断码点是否为需要剥离或重点检查的隐藏字符（含零宽、BiDi、Unicode Tags、Variation Selectors 与 Default_Ignorable_Code_Point 兜底）
  */
 export function isHiddenUnicodeCodePoint(cp: number): boolean {
-  return (
+  if (
     ZERO_WIDTH_CODEPOINTS.has(cp) ||
     BIDI_CODEPOINTS.has(cp) ||
     isUnicodeTag(cp) ||
     isVariationSelector(cp)
-  );
+  ) {
+    return true;
+  }
+  return DEFAULT_IGNORABLE_REGEX.test(String.fromCodePoint(cp));
 }
 
 /**
@@ -345,9 +353,13 @@ export function scanTextForUnicodeStego(
 
   const entries = toCharEntries(text);
   for (let i = 0; i < entries.length; i += 1) {
-    const { cp, index } = entries[i]!;
+    const { ch, cp, index } = entries[i]!;
     const zwName = ZERO_WIDTH_CODEPOINTS.get(cp);
     if (zwName) {
+      // 豁免文件头单个 UTF-8 BOM（index === 0）；正文中的 U+FEFF 仍视为异常隐写字符
+      if (cp === 0xfeff && index === 0) {
+        continue;
+      }
       if (cp === 0x200d && isLegitimateEmojiZwj(entries, i)) {
         continue;
       }
@@ -375,6 +387,11 @@ export function scanTextForUnicodeStego(
       if (!isLegitimateEmojiVariationSelector(entries, i)) {
         vsHits.push({ cp, name: "VS", index });
       }
+      continue;
+    }
+
+    if (DEFAULT_IGNORABLE_REGEX.test(ch)) {
+      zeroWidthHits.push({ cp, name: "DEFAULT_IGNORABLE", index });
     }
   }
 

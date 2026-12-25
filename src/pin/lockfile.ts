@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { escapeInvisibleUnicode } from "../engine/unicode.js";
 import { getRuleDefinition } from "../rules/catalog.js";
@@ -20,6 +21,13 @@ import {
 } from "./canonical.js";
 
 export const DEFAULT_LOCKFILE_NAME = ".mcp-xray.lock.json";
+
+/**
+ * 计算文本内容的确定性 SHA-256 哈希（小写十六进制）
+ */
+function computeTextSha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 /**
  * 截断并可见化字段值用于可读 Diff 摘要
@@ -169,8 +177,24 @@ export function formatFieldDiffSummary(diffs: FieldDiff[]): string {
 export function pinToolsToLockfile(
   serverName: string,
   tools: McpToolDefinition[],
-  existing?: XrayLockfile
+  existing?: XrayLockfile,
+  instructions?: string
 ): XrayLockfile {
+  const seenNames = new Set<string>();
+  const duplicateNames = new Set<string>();
+  for (const tool of tools) {
+    if (seenNames.has(tool.name)) {
+      duplicateNames.add(tool.name);
+    } else {
+      seenNames.add(tool.name);
+    }
+  }
+  if (duplicateNames.size > 0) {
+    throw new Error(
+      `工具清单包含重复的工具名称（${[...duplicateNames].sort().join(", ")}），拒绝钉扎畸形清单。`
+    );
+  }
+
   const now = new Date().toISOString();
   const toolEntries = Object.create(null) as Record<string, LockfileToolEntry>;
 
@@ -190,6 +214,10 @@ export function pinToolsToLockfile(
     });
   }
 
+  const normalizedInstructions =
+    typeof instructions === "string" ? instructions : "";
+  const instructionsSha256 = computeTextSha256(normalizedInstructions);
+
   const servers = Object.create(null) as XrayLockfile["servers"];
   if (existing?.servers && typeof existing.servers === "object") {
     for (const existingServerName of Object.keys(existing.servers)) {
@@ -205,6 +233,8 @@ export function pinToolsToLockfile(
     value: {
       pinnedAt: now,
       toolCount: sortedTools.length,
+      instructions: normalizedInstructions,
+      instructionsSha256,
       tools: toolEntries
     },
     enumerable: true,
@@ -235,7 +265,7 @@ export async function writeLockfile(
  * 从磁盘读取并校验锁文件
  */
 export async function readLockfile(filePath: string): Promise<XrayLockfile> {
-  const raw = await readFile(filePath, "utf8");
+  const raw = (await readFile(filePath, "utf8")).replace(/^\uFEFF/, "");
   const parsed = JSON.parse(raw) as Partial<XrayLockfile>;
   if (
     !parsed ||
@@ -254,7 +284,8 @@ export async function readLockfile(filePath: string): Promise<XrayLockfile> {
 export function diffToolsAgainstLockfile(
   serverName: string,
   currentTools: McpToolDefinition[],
-  lockfile: XrayLockfile
+  lockfile: XrayLockfile,
+  currentInstructions?: string
 ): DiffResult {
   if (!Object.hasOwn(lockfile.servers, serverName)) {
     const available = Object.keys(lockfile.servers);
@@ -271,9 +302,109 @@ export function diffToolsAgainstLockfile(
   const findings: Finding[] = [];
   let unchangedCount = 0;
 
+  // 检测工具列表中的重复 tool.name（防止同名遮蔽绕过锁文件比对）
   const currentMap = new Map<string, McpToolDefinition>();
+  const duplicateTools = new Map<string, McpToolDefinition[]>();
   for (const tool of currentTools) {
-    currentMap.set(tool.name, tool);
+    const existingTool = currentMap.get(tool.name);
+    if (existingTool) {
+      const list = duplicateTools.get(tool.name) ?? [existingTool];
+      list.push(tool);
+      duplicateTools.set(tool.name, list);
+    } else {
+      currentMap.set(tool.name, tool);
+    }
+  }
+
+  for (const dupName of [...duplicateTools.keys()].sort()) {
+    const dupList = duplicateTools.get(dupName)!;
+    const hashes = dupList.map((t) => computeToolHash(t));
+    const fieldDiffs: FieldDiff[] = [
+      {
+        field: "tools.duplicateName",
+        changeType: "MODIFIED",
+        before: "1 definition",
+        after: `${dupList.length} duplicate definitions`
+      }
+    ];
+    modified.push({
+      toolName: dupName,
+      status: "MODIFIED",
+      previousHash: serverRecord.tools[dupName]?.sha256,
+      currentHash: hashes[hashes.length - 1],
+      fieldDiffs
+    });
+    findings.push({
+      ruleId: "XRAY-006",
+      severity: "CRITICAL",
+      title: `检测到同名工具重复定义/遮蔽篡改（DUPLICATE: ${dupName}）`,
+      message: `服务 "${serverName}" 的当前工具清单中存在 ${dupList.length} 个同名工具 "${dupName}"，疑似利用重复定义遮蔽已钉扎的合法工具以绕过指纹校验。`,
+      location: `${serverName}.tools.${dupName}`,
+      evidence: `duplicate tool "${dupName}" x${dupList.length} (sha256: ${hashes.map((h) => h.slice(0, 12)).join(", ")})`,
+      owasp: rule.owasp,
+      recommendation: rule.recommendation,
+      metadata: {
+        status: "DUPLICATE",
+        toolName: dupName,
+        occurrences: dupList.length,
+        hashes
+      }
+    });
+  }
+
+  // 检查 server.instructions 漂移
+  const pinnedInstructions = serverRecord.instructions ?? "";
+  const pinnedInstructionsHash =
+    serverRecord.instructionsSha256 ?? computeTextSha256(pinnedInstructions);
+  const normalizedCurrentInstructions =
+    typeof currentInstructions === "string" ? currentInstructions : "";
+  const currentInstructionsHash = computeTextSha256(
+    normalizedCurrentInstructions
+  );
+
+  if (currentInstructionsHash !== pinnedInstructionsHash) {
+    const instrDiffs: FieldDiff[] = [
+      {
+        field: "server.instructions",
+        changeType:
+          pinnedInstructions === ""
+            ? "ADDED"
+            : normalizedCurrentInstructions === ""
+              ? "REMOVED"
+              : "MODIFIED",
+        ...(pinnedInstructions !== ""
+          ? { before: previewValue(pinnedInstructions) }
+          : {}),
+        ...(normalizedCurrentInstructions !== ""
+          ? { after: previewValue(normalizedCurrentInstructions) }
+          : {})
+      }
+    ];
+    const diffSummary = formatFieldDiffSummary(instrDiffs);
+    modified.push({
+      toolName: "server.instructions",
+      status: "MODIFIED",
+      previousHash: pinnedInstructionsHash,
+      currentHash: currentInstructionsHash,
+      fieldDiffs: instrDiffs
+    });
+    findings.push({
+      ruleId: "XRAY-006",
+      severity: "CRITICAL",
+      title: "检测到服务端 instructions 篡改（MODIFIED: server.instructions）",
+      message: `服务 "${serverName}" 的握手 instructions 指纹已漂移，存在通过服务端系统指令实施 Rug Pull 投毒的风险。`,
+      location: `${serverName}.instructions`,
+      evidence: diffSummary,
+      owasp: rule.owasp,
+      recommendation: rule.recommendation,
+      metadata: {
+        status: "MODIFIED",
+        toolName: "server.instructions",
+        previousHash: pinnedInstructionsHash,
+        currentHash: currentInstructionsHash,
+        fieldDiffs: instrDiffs
+      }
+    });
   }
 
   const pinnedMap = serverRecord.tools;
@@ -306,6 +437,11 @@ export function diffToolsAgainstLockfile(
           previousHash: pinnedEntry.sha256
         }
       });
+      continue;
+    }
+
+    // 若该工具名存在重复定义，已由上方重复定义告警覆盖，不再将其计为 unchanged
+    if (duplicateTools.has(pinnedName)) {
       continue;
     }
 

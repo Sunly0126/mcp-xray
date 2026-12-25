@@ -21,7 +21,7 @@
 
 ```mermaid
 flowchart TD
-    CLI["CLI 入口 (src/cli/index.ts)<br/>scan / pin / diff / audit-config / audit-skill"]
+    CLI["CLI 入口 (src/cli.ts / src/cli/runner.ts)<br/>scan / pin / diff / audit-config / audit-skill"]
     
     subgraph Sources["输入采集层 (src/sources/)"]
         ManifestLoader["离线 Manifest 加载器<br/>(JSON tools/list)"]
@@ -38,7 +38,7 @@ flowchart TD
 
     subgraph Output["评分与报告层 (src/scoring/ & src/reporters/)"]
         Scorer["确定性安全评分器<br/>(0-100 分 + CRITICAL/HIGH/MEDIUM/LOW)"]
-        Reporter["报告渲染器<br/>(Text / JSON / SARIF)"]
+        Reporter["报告渲染器<br/>(Text / JSON / Markdown / SARIF / HTML)"]
     end
 
     CLI --> Sources
@@ -81,6 +81,7 @@ mcp-xray/
 │   ├── index.ts                   # 库导出入口（支持以编程方式调用）
 │   ├── cli.ts                     # CLI 主入口 (mcp-xray，含跨平台直连判定)
 │   ├── cli/
+│   │   ├── runner.ts              # 无副作用纯 CLI 逻辑模块（供 src/index.ts 同步加载）
 │   │   └── index.ts               # 兼容转发入口
 │   ├── types/
 │   │   └── index.ts               # 核心类型定义（Tool、Finding、Severity、Report、Lockfile 等）
@@ -237,16 +238,19 @@ mcp-xray audit-skill <file-or-dir> [--format pretty|json|markdown|sarif|html] [-
 ```ts
 {
   name: tool.name,
+  title: tool.title ?? "",
   description: tool.description ?? "",
   inputSchema: canonicalizeValue(tool.inputSchema ?? {}),
+  outputSchema: canonicalizeValue(tool.outputSchema ?? {}),
   annotations: canonicalizeValue(tool.annotations ?? {})
 }
 ```
 
+- 同时对服务端握手级 `server.instructions`（缺省为 `""`）计算 `instructionsSha256` 并写入锁文件，在 `diff` 阶段拦截服务端指令漂移，并拒绝/告警同名工具重复定义遮蔽篡改；
 - 所有嵌套对象键名按 UTF-16 字典序递归排序；
 - 数组严格保持原有顺序（因 `enum`、`required` 顺序可能影响模型解析）；
-- 字符串换行符统一归一化为 `\n` 之前保留原始内容差异检测，哈希使用标准 `JSON.stringify` 输出 UTF-8 字节后计算 `SHA-256`（十六进制小写）。
-- 锁文件 `.mcp-xray.lock.json` 保存 `schemaVersion`、`generatedAt`、以及按 `server` 归类的工具快照（`sha256` 与用于生成可读 diff 的规范化字段摘要），使 `diff` 能够在完全离线条件下输出精确到字段和 Schema 属性的变更说明。
+- 字符串保留原始内容差异检测，哈希使用标准 `JSON.stringify` 输出 UTF-8 字节后计算 `SHA-256`（十六进制小写）；
+- 锁文件 `.mcp-xray.lock.json` 保存 `schemaVersion`、`generatedBy`、`updatedAt`，以及按 `server` 归类的 `pinnedAt`、`toolCount`、`instructions`、`instructionsSha256` 与工具快照（`sha256` 与用于生成可读 diff 的规范化字段摘要），使 `diff` 能够在完全离线条件下输出精确到字段和 Schema 属性的变更说明。
 
 ---
 
