@@ -36,6 +36,17 @@
 ## 10-Second Quick Start
 
 > **Requirements:** Node.js `>= 22.13.0`
+> **Package name:** `@sunly0126/mcp-xray` (CLI binary: `mcp-xray`). Always use the scoped `@sunly0126/mcp-xray` package name when installing from npm.
+
+### Install or run via npm
+
+```bash
+# Global install (exposes the `mcp-xray` binary)
+npm install -g @sunly0126/mcp-xray
+
+# Or run directly with npx (once published)
+npx @sunly0126/mcp-xray scan ./path/to/manifest.json
+```
 
 ### Try from source or local install
 
@@ -156,7 +167,7 @@ jobs:
         id: scan
         continue-on-error: true
         run: |
-          npx --yes mcp-xray scan . \
+          npx --yes @sunly0126/mcp-xray scan . \
             --format sarif \
             --out mcp-xray.sarif \
             --fail-on high
@@ -214,7 +225,7 @@ import {
   auditMcpConfigObject,
   auditSkillPath,
   formatReport
-} from "mcp-xray";
+} from "@sunly0126/mcp-xray";
 
 const report = scanManifest(
   { server: "my-mcp", tools: myTools },
@@ -227,6 +238,10 @@ console.log(formatReport(report, "sarif"));
 ```
 
 ---
+
+## Related Projects
+
+- [mcp-data-lens](https://github.com/Sunly0126/mcp-data-lens) — Companion MCP tooling from Sunly0126.
 
 ## Documentation & License
 

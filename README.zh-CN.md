@@ -36,6 +36,17 @@
 ## 10 秒快速体验
 
 > **环境要求：** Node.js `>= 22.13.0`
+> **npm 包名：** `@sunly0126/mcp-xray`（CLI 命令名：`mcp-xray`）。从 npm 安装或使用 `npx` 执行时请始终使用完整作用域包名 `@sunly0126/mcp-xray`，避免误装同名第三方包。
+
+### 通过 npm 安装或运行
+
+```bash
+# 全局安装（安装后可直接使用 `mcp-xray` 命令）
+npm install -g @sunly0126/mcp-xray
+
+# 或直接通过 npx 运行（发布至 npm 后）
+npx @sunly0126/mcp-xray scan ./path/to/manifest.json
+```
 
 ### 从源码或本地安装快速运行
 
@@ -156,7 +167,7 @@ jobs:
         id: scan
         continue-on-error: true
         run: |
-          npx --yes mcp-xray scan . \
+          npx --yes @sunly0126/mcp-xray scan . \
             --format sarif \
             --out mcp-xray.sarif \
             --fail-on high
@@ -214,7 +225,7 @@ import {
   auditMcpConfigObject,
   auditSkillPath,
   formatReport
-} from "mcp-xray";
+} from "@sunly0126/mcp-xray";
 
 const report = scanManifest(
   { server: "my-mcp", tools: myTools },
@@ -237,6 +248,10 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## 相关项目
+
+- [mcp-data-lens](https://github.com/Sunly0126/mcp-data-lens) — Sunly0126 维护的配套 MCP 工具项目。
 
 ## 相关文档与开源协议
 

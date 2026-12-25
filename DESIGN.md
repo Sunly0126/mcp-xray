@@ -197,7 +197,7 @@ $$
 
 ## 6. CLI 命令设计
 
-二进制命令名：`mcp-xray`
+npm 包名：`@sunly0126/mcp-xray` | 二进制命令名：`mcp-xray`
 
 ### 6.1 核心子命令
 
