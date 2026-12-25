@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { auditMcpConfigObject } from "./auditors/config-auditor.js";
@@ -68,19 +68,26 @@ export function isDirectExecution(
     return false;
   }
 
+  const isWin = platform === "win32";
+  const pathApi = isWin ? win32 : posix;
+
   const normalizePath = (inputPath: string): string => {
-    let resolved = resolve(inputPath);
-    try {
-      resolved = realpathSync(resolved);
-    } catch {
-      // 路径不存在或无法解析软链接时回退至 resolve 结果
+    let resolved = pathApi.resolve(inputPath);
+    if (platform === process.platform) {
+      try {
+        resolved = realpathSync(resolved);
+      } catch {
+        // 路径不存在或无法解析软链接时回退至 resolve 结果
+      }
     }
-    return platform === "win32" ? resolved.toLowerCase() : resolved;
+    return isWin ? resolved.toLowerCase() : resolved;
   };
 
   try {
     const entryPath = normalizePath(argv1);
-    const modulePath = normalizePath(fileURLToPath(metaUrl));
+    const modulePath = normalizePath(
+      fileURLToPath(metaUrl, { windows: isWin })
+    );
     return entryPath === modulePath;
   } catch {
     return false;

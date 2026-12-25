@@ -457,10 +457,19 @@ async function executeReadOnlySession(params: {
       params.endpoint
     );
   } catch (err: unknown) {
-    const baseMsg = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const isTimeoutError =
+      /MCP 只读探测超时/.test(rawMsg) ||
+      /Request timed out|\b-32001\b/i.test(rawMsg);
+    const baseMsg = isTimeoutError
+      ? `MCP 只读探测超时（>${timeoutMs}ms）：${params.endpoint}`
+      : rawMsg;
     const stderrHint = params.getStderrSnippet?.().trim();
     if (stderrHint) {
       throw new Error(`${baseMsg}\n子进程 stderr 输出:\n${stderrHint}`);
+    }
+    if (isTimeoutError && baseMsg !== rawMsg) {
+      throw new Error(baseMsg);
     }
     throw err;
   } finally {
