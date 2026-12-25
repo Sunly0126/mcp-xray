@@ -1,0 +1,80 @@
+{
+  "name": "mcp-xray",
+  "version": "0.1.0",
+  "description": "Zero-API-key, offline-first MCP Server & Agent Skill security auditing CLI for detecting tool poisoning, split payloads, tool shadowing, rug pull drift, and local config risks.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Sunly0126",
+  "homepage": "https://github.com/Sunly0126/mcp-xray#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sunly0126/mcp-xray.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Sunly0126/mcp-xray/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-security",
+    "model-context-protocol",
+    "ai-security",
+    "security",
+    "tool-poisoning",
+    "rug-pull",
+    "agent-security",
+    "owasp-mcp",
+    "sarif",
+    "cli",
+    "static-analysis",
+    "audit"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "mcp-xray": "./dist/cli.js"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "examples/fixtures/",
+    "README.md",
+    "README.zh-CN.md",
+    "DESIGN.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "lint": "eslint src tests --max-warnings=0",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm run build && npm test",
+    "lint:clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "commander": "^13.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^3.1.3"
+  }
+}

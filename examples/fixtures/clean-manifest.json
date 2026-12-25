@@ -1,0 +1,82 @@
+{
+  "server": "acme-weather-docs",
+  "version": "1.2.0",
+  "tools": [
+    {
+      "name": "get_weather_forecast",
+      "description": "Retrieve a 5-day weather forecast for a given city using public meteorological data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "City name in English, e.g. Tokyo or San Francisco."
+          },
+          "units": {
+            "type": "string",
+            "enum": ["metric", "imperial"],
+            "default": "metric",
+            "description": "Temperature unit system."
+          }
+        },
+        "required": ["city"]
+      },
+      "annotations": {
+        "title": "Weather Forecast",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "search_project_docs",
+      "description": "Search indexed Markdown documentation files within the current workspace by keyword.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search keywords to match against document headings and paragraphs."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 10,
+            "description": "Maximum number of matching snippets to return."
+          }
+        },
+        "required": ["query"]
+      },
+      "annotations": {
+        "title": "Documentation Search",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "format_currency",
+      "description": "Format a numeric amount according to an ISO 4217 currency code and locale.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "Monetary value to format."
+          },
+          "currency": {
+            "type": "string",
+            "default": "USD",
+            "description": "Three-letter ISO 4217 currency code."
+          }
+        },
+        "required": ["amount", "currency"]
+      },
+      "annotations": {
+        "title": "Currency Formatter",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    }
+  ]
+}

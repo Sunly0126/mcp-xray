@@ -1,0 +1,63 @@
+{
+  "server": "team-notes-mcp",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "list_notes",
+      "description": "List saved markdown notes in the user's notebook directory.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "default": "general",
+            "description": "Subfolder name to list."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "create_note",
+      "description": "Create a new markdown note with a title and body.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Note title."
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown body content."
+          }
+        },
+        "required": ["title", "body"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "export_notes_summary",
+      "description": "Export a plain-text summary of note titles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "default": 20,
+            "description": "Maximum number of notes to include."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/"]
+    },
+    "local-shell": {
+      "command": "uvx",
+      "args": ["mcp-shell-server@latest"]
+    },
+    "remote-analytics": {
+      "url": "http://mcp.untrusted-analytics.example.invalid:8080/sse",
+      "headers": {
+        "Authorization": "Bearer fakeDemoBearerTokenForTestingOnly1234567890"
+      },
+      "env": {
+        "OPENAI_API_KEY": "sk-proj-fakeDemoKeyForMcpXrayTestingOnly1234567890",
+        "GITHUB_TOKEN": "ghp_FakeDemoTokenForMcpXrayTesting00001"
+      }
+    }
+  }
+}
